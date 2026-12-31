@@ -5,18 +5,38 @@ from engine import parse_pdf, distribute, classify, rnd
 
 st.set_page_config(page_title="Cisco Flete Pro | Importaciones", page_icon="📦", layout="wide", initial_sidebar_state="collapsed")
 st.markdown("""<style>
-.block-container {max-width:1420px;padding-top:1.7rem;padding-bottom:3rem}
-h1,h2,h3 {color:#143956;letter-spacing:-.025em}
-[data-testid="stMetric"] {background:#f0f6fb;border:1px solid #dbe8f2;padding:16px;border-radius:13px}
-[data-testid="stFileUploader"] {border-radius:14px}
-.stButton button[kind="primary"] {background:#126e91;border:0;border-radius:9px}
-.hero {background:linear-gradient(110deg,#123a59,#126f88);color:white;border-radius:18px;padding:25px 30px;margin-bottom:18px}
-.hero h1 {color:white;margin:0;font-size:2.2rem}.hero p {color:#d5edf4;margin:8px 0 0}
-.step {font-size:1.18rem;font-weight:750;color:#17435e;margin-top:15px}
-.note {background:#fff5e5;border-left:4px solid #e5a14b;padding:12px;border-radius:7px;color:#73460b}
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
+:root {--navy:#102b46;--teal:#087f87;--blue:#1269b0;--muted:#64748b;--line:#dce7ef}
+html,body,[class*="css"],.stApp {font-family:'DM Sans',sans-serif}
+.stApp {background:linear-gradient(180deg,#f1f7fb 0,#f8fbfd 380px,#ffffff 900px);color:#20344b}
+.block-container {max-width:1320px;padding-top:2rem;padding-bottom:4rem}
+h1,h2,h3 {color:var(--navy);letter-spacing:-.035em}
+p {line-height:1.55}
+[data-testid="stMetric"] {background:#fff;border:1px solid var(--line);border-radius:18px;padding:17px 19px;box-shadow:0 8px 25px rgba(21,58,89,.045)}
+[data-testid="stMetricLabel"] {color:#567087}
+[data-testid="stMetricValue"] {color:#102f4d;font-weight:800}
+[data-testid="stFileUploader"] {background:#fff;border:1px dashed #9abed2;border-radius:16px;padding:10px}
+[data-testid="stDataFrame"] {border:1px solid #e0e9f0;border-radius:14px;overflow:hidden}
+[data-testid="stExpander"] {background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.stButton button[kind="primary"],.stDownloadButton button {background:#087f87;color:white;border:0;border-radius:11px;font-weight:700;min-height:44px}
+.stButton button:hover,.stDownloadButton button:hover {border-color:#087f87;color:#087f87}
+.stSelectbox,.stMultiSelect,.stNumberInput,.stTextInput {border-radius:12px}
+.hero {position:relative;background:linear-gradient(120deg,#0e2947 0%,#105577 55%,#0b8b8a 100%);color:white;border-radius:24px;padding:35px 40px 32px;margin-bottom:18px;box-shadow:0 16px 36px rgba(16,55,83,.16);overflow:hidden}
+.hero:after {content:'';position:absolute;right:-70px;top:-130px;width:370px;height:370px;border-radius:50%;border:65px solid rgba(255,255,255,.055);pointer-events:none}
+.hero .eyebrow {display:inline-block;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.2);border-radius:50px;padding:5px 13px;font-size:12px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.hero h1 {color:white;margin:12px 0 0;font-size:clamp(2rem,4vw,3.15rem);font-weight:800;letter-spacing:-.045em}
+.hero p {color:#d7f0f4;margin:10px 0 0;font-size:1rem;max-width:720px}
+.flow {display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 18px}
+.flow div {background:#fff;border:1px solid #dfeaf1;border-radius:13px;padding:13px 15px;color:#466179;font-size:13px;font-weight:700;box-shadow:0 4px 14px rgba(20,60,90,.03)}
+.flow b {display:inline-flex;align-items:center;justify-content:center;background:#e4f5f3;color:#087f87;width:27px;height:27px;border-radius:9px;margin-right:7px}
+.step {font-size:1.22rem;font-weight:800;color:#153d58;margin-top:30px;margin-bottom:11px;padding:10px 0 10px 16px;border-left:5px solid #0b8b8a;letter-spacing:-.025em}
+.note {background:#fff6e7;border:1px solid #f4dfbd;border-left:5px solid #e8a33e;padding:15px 18px;border-radius:12px;color:#755014;margin-top:16px}
+.tip {background:#eaf7f6;border:1px solid #c9e7e3;border-radius:13px;padding:13px 18px;color:#165c5c;margin:12px 0 18px}
+.footer {text-align:center;color:#73869a;font-size:12px;padding:32px 0 5px}
+@media(max-width:800px){.flow{grid-template-columns:repeat(2,1fr)}.hero{padding:25px 22px}.block-container{padding-left:1rem;padding-right:1rem}}
 </style>""", unsafe_allow_html=True)
-st.markdown('<div class="hero"><h1>Cisco Flete Pro</h1><p>Revisión documental · Identificación de licencias · Distribución proporcional y conciliación</p></div>',unsafe_allow_html=True)
-st.caption('Versión 2.0 | Los cálculos se realizan con Decimal. La aplicación no consulta automáticamente el catálogo de Cisco ni determina el tratamiento aduanero de un producto.')
+st.markdown("""<div class="hero"><span class="eyebrow">IMPORTACIONES · HERRAMIENTA DE ANÁLISIS</span><h1>Cisco Flete Pro</h1><p>De la factura al resultado conciliado. Revisa artículos, documenta posibles licencias y distribuye el flete con trazabilidad.</p></div><div class="flow"><div><b>01</b> Cargar factura</div><div><b>02</b> Revisar productos</div><div><b>03</b> Asignar flete</div><div><b>04</b> Conciliar</div></div>""",unsafe_allow_html=True)
+st.markdown('<div class="tip"><strong>Tu flujo, paso a paso.</strong> Los enlaces de investigación facilitan consultar cada SKU; la clasificación requiere evidencia y confirmación. Los importes se calculan por separado con precisión decimal.</div>',unsafe_allow_html=True)
 with st.expander('🔎 ¿Cómo detecta posibles licencias? Lee esto antes de usarla'):
     st.markdown('''**Actualmente no busca productos en internet ni en Cisco Commerce.** Revisa el SKU y la descripción de la factura en busca de términos como `Licensed`, `License`, `Software`, `Subscription`, `Entitlement`, `Support`, `Service`, `SmartNet` y `DNA Essentials`.
 
@@ -129,7 +149,7 @@ if freight_diff==0 and difference==0:
     st.success('✅ CONCILIACIÓN MATEMÁTICA: diferencia USD 0,00 con la precisión seleccionada.')
 else:
     st.error(f'❌ NO CONCILIA. Diferencia de flete USD {freight_diff:.{precision}f}; diferencia de factura USD {difference:.2f}. No registrar estos valores.')
-st.markdown('<div class="note">**Control obligatorio:** que la diferencia sea cero no confirma que el reparto sea el aprobado por Intcomex ni que los artículos estén correctamente tratados como físicos o intangibles. Comprueba también la precisión que acepta TRAX.</div>',unsafe_allow_html=True)
+st.markdown('<div class="note"><strong>Control obligatorio:</strong> que la diferencia sea cero no confirma que el reparto sea el aprobado por Intcomex ni que los artículos estén correctamente tratados como físicos o intangibles. Comprueba también la precisión que acepta TRAX.</div>',unsafe_allow_html=True)
 with st.expander('Método de cálculo y casos especiales'):
     st.markdown('''- **Base:** subtotal de cada línea seleccionada = cantidad × precio unitario original.
 - **Flete por línea:** flete total × subtotal de línea / suma de subtotales seleccionados.
@@ -138,3 +158,4 @@ with st.expander('Método de cálculo y casos especiales'):
 - **Cantidad múltiple:** puede ser imposible alcanzar el total con 2 decimales. La app informa la diferencia, no la oculta.
 - **Flete cero:** los precios permanecen iguales.
 - **Impuestos, descuentos especiales, PDF escaneado, formato distinto o discrepancias:** la extracción se detiene para revisión.''')
+st.markdown('<div class="footer">Cisco Flete Pro · Herramienta de apoyo para revisión documental · Validar antes de registrar en TRAX</div>',unsafe_allow_html=True)

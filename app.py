@@ -47,31 +47,40 @@ for x in lines:
     review.append({'Página':x.page,'Línea':x.line,'SKU':x.sku,'Descripción':x.description,'Cantidad':x.qty,'Unitario USD':float(x.unit),'Subtotal USD':float(x.subtotal),'Estado':status,'Motivo':evidence})
 if any(x.alert for x in lines):st.warning('Hay artículos con indicios de licencia o servicio. Se incluyen en el cuadro, pero se excluyen inicialmente del prorrateo hasta revisión.')
 st.dataframe(pd.DataFrame(review),hide_index=True,use_container_width=True,height=min(420,90+len(lines)*38))
-st.markdown('<div class="step">02B · Investigación opcional con IA y búsqueda web</div>',unsafe_allow_html=True)
-st.caption('Se consultan únicamente los SKU y descripciones seleccionados, nunca el PDF, el número de factura, los valores ni el nombre del cliente. Requiere API de pago configurada por el administrador.')
-try:
-    api_key=st.secrets.get('OPENAI_API_KEY','')
-    ai_model=st.secrets.get('OPENAI_MODEL','gpt-5.4')
-except Exception:
-    api_key='';ai_model='gpt-5.4'
-if not api_key:
-    st.info('IA no configurada. La detección textual y los cálculos funcionan sin API. Para activar investigación web, configura OPENAI_API_KEY en Streamlit Secrets, nunca en GitHub.')
-else:
-    indices=st.multiselect('SKU para investigar (máximo 8 por consulta)',options=list(range(len(lines))),default=[i for i,x in enumerate(lines) if x.alert][:8],format_func=lambda i:lines[i].sku,key='research_skus')
-    consent=st.checkbox('Autorizo enviar estos SKU y descripciones al servicio de IA para búsqueda web. No se envían importes ni PDF.',value=False)
-    if st.button('Investigar SKU con IA',disabled=not consent or not indices or len(indices)>8):
-        from research import investigate
-        with st.spinner('Investigando referencias públicas; las conclusiones requieren revisión...'):
-            try:
-                findings,proposal=investigate([(lines[i].sku,lines[i].description) for i in indices],api_key,ai_model)
-                st.session_state['ai_findings']=(findings,proposal)
-            except Exception as exc:
-                st.error('No se completó la investigación: '+str(exc))
-    if 'ai_findings' in st.session_state:
-        findings,proposal=st.session_state['ai_findings']
-        if findings:st.dataframe(pd.DataFrame(findings),hide_index=True,use_container_width=True)
-        st.info('Criterio sugerido por IA (no aplicado automáticamente): '+proposal)
-        st.warning('Abre y comprueba las fuentes. Una sugerencia de IA no equivale a confirmación de Cisco ni de Intangibles.')
+st.markdown('<div class="step">02B · Investigación de SKU sin créditos de IA</div>',unsafe_allow_html=True)
+st.caption('Búsqueda asistida en documentación pública de Cisco. Los enlaces abren búsquedas, no son resultados verificados. El estado se confirma manualmente con evidencia.')
+import urllib.parse
+from evidence import evidence_table, load_catalog, merge_catalog
+catalog_file=st.file_uploader('Catálogo de SKU verificados (CSV opcional)',type=['csv'],key='catalog_file',help='Archivo de clasificaciones previamente aprobadas. Nunca contiene datos de facturas.')
+try:catalog=load_catalog(catalog_file.getvalue()) if catalog_file else {}
+except ValueError as exc:
+    st.error(str(exc));catalog={}
+research_rows=[]
+for item in lines:
+    q=urllib.parse.quote(f'site:cisco.com "{item.sku}"')
+    q2=urllib.parse.quote(f'"{item.sku}" Cisco datasheet physical delivery license')
+    saved=catalog.get(item.sku.upper(),{})
+    research_rows.append({'SKU':item.sku,'Descripción factura':item.description,'Alerta automática':('Revisar' if item.alert else 'Sin alerta textual'),'Clasificación documentada':saved.get('clasificacion','SIN VERIFICAR'),'Fuente guardada':saved.get('fuente',''),'Buscar en Cisco':f'https://www.google.com/search?q={q}','Búsqueda ampliada':f'https://www.bing.com/search?q={q2}'})
+st.dataframe(pd.DataFrame(research_rows),hide_index=True,use_container_width=True,column_config={'Buscar en Cisco':st.column_config.LinkColumn('Buscar en Cisco'),'Búsqueda ampliada':st.column_config.LinkColumn('Búsqueda ampliada'),'Fuente guardada':st.column_config.LinkColumn('Fuente guardada')})
+st.markdown('**Guardar un producto investigado**')
+with st.form('catalog_editor'):
+    col1,col2,col3=st.columns([2,2,3])
+    chosen_sku=col1.selectbox('SKU',options=[v.sku for v in lines])
+    classification=col2.selectbox('Clasificación',['PENDIENTE','FISICO','INTANGIBLE','MIXTO'])
+    evidence_url=col3.text_input('Enlace a la evidencia (https://...)')
+    notes=st.text_area('Justificación y confirmación del responsable',placeholder='Ej.: ficha oficial Cisco indica tarjeta física. Confirmación de PM pendiente...')
+    approver=st.text_input('Responsable que verificó',placeholder='Nombre o equipo responsable')
+    save=st.form_submit_button('Guardar en catálogo descargable')
+if save:
+    try:
+        catalog=merge_catalog(catalog,chosen_sku,classification,evidence_url,notes,approver)
+        st.session_state['catalog_generated']=catalog
+        st.success('Registro agregado al catálogo de esta sesión. Descarga el CSV para conservarlo.')
+    except ValueError as exc:st.error(str(exc))
+if 'catalog_generated' in st.session_state:
+    catalog={**catalog,**st.session_state['catalog_generated']}
+st.download_button('Descargar catálogo actualizado CSV',data=evidence_table(catalog),file_name='catalogo_cisco_verificado.csv',mime='text/csv')
+st.warning('No clasifiques como intangible únicamente por “Licensed”. Un enlace de búsqueda no equivale a evidencia. Revisa el SKU exacto y documenta la fuente antes de aprobarlo.')
 st.markdown('<div class="step">03 · Política de distribución</div>',unsafe_allow_html=True)
 x,y,z=st.columns([2,1,1])
 mode=x.selectbox('Criterio sugerido',['Top por precio unitario','Todos los elegibles','Cobertura del 80% del valor'],help='La selección es una propuesta, no una norma. Puedes modificarla.')

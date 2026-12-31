@@ -12,7 +12,17 @@ class Line:
     line:str; sku:str; description:str; qty:int; unit:D; subtotal:D; page:int; alert:str
 
 PAT=re.compile(r'^\s*(\d+(?:\.\d+)*)\s+([A-Z0-9][A-Z0-9=+./-]+)\s+(.+?)\s+(\d+)\s+(\d+)\s+([\d,]+\.\d{2})\s+[NY]\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s*$',re.M)
-WARN=re.compile(r'licen[cs]|software|subscription|entitlement|saas|support|service|renewal|maintenance',re.I)
+WARN=re.compile(r'licen[cs]|software|subscription|entitlement|saas|support|service|renewal|maintenance|smartnet|dna[ -]?essentials|dna[ -]?advantage',re.I)
+PHYSICAL=re.compile(r'physical delivery|hardware|chassis|card|module|power supply|transceiver',re.I)
+def classify(sku,desc,context=''):
+    reasons=[]
+    if WARN.search(desc+' '+sku):reasons.append('Término de licencia/software/servicio en descripción o SKU')
+    if PHYSICAL.search(desc):reasons.append('Indicio de equipo físico en descripción')
+    if not reasons:return 'Sin alerta textual','Sin términos de alerta; no equivale a certificación de producto físico.'
+    if reasons[0].startswith('Término'):
+        return 'REVISAR POSIBLE LICENCIA', '; '.join(reasons)+'. Confirmar con Cisco/PM; no clasificar automáticamente como intangible.'
+    return 'REVISAR NATURALEZA', '; '.join(reasons)+'. Confirmar naturaleza del producto.'
+
 def parse_pdf(blob):
     doc=fitz.open(stream=blob,filetype='pdf'); pages=[p.get_text(sort=True) for p in doc]
     text='\n'.join(pages)
@@ -26,7 +36,7 @@ def parse_pdf(blob):
             qty=int(shipped);price=dec(unit);sub=dec(extended)
             if qty<=0 or rnd(qty*price)!=sub:raise ValueError(f'Inconsistencia en {sku}: cantidad por precio no coincide.')
             if dec(tax)!=0 or dec(incl)!=sub:raise ValueError(f'{sku}: impuesto por línea, requiere revisión.')
-            alert='POSIBLE LICENCIA / SERVICIO: confirmar físico vs intangible' if WARN.search(desc) else ''
+            alert=classify(sku,desc)[0] if WARN.search(desc+' '+sku) else ''
             lines.append(Line(line,sku,desc.strip(),qty,price,sub,pn,alert))
     if not lines:raise ValueError('No se reconocieron líneas con el formato Cisco esperado.')
     if len(set((x.line,x.sku) for x in lines))!=len(lines):raise ValueError('Líneas duplicadas detectadas.')

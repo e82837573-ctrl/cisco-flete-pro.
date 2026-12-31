@@ -1,65 +1,131 @@
 import streamlit as st
 import pandas as pd
 from decimal import Decimal as D
-from engine import parse_pdf,distribute,dec,rnd
+from engine import parse_pdf, distribute, classify, rnd
 
-st.set_page_config(page_title='Cisco Flete Pro',page_icon='📦',layout='wide')
-st.markdown('''<style>.block-container{padding-top:2rem}.stMetric{background:#f1f6fb;padding:12px;border-radius:10px}</style>''',unsafe_allow_html=True)
-st.title('📦 Cisco Flete Pro')
-st.caption('Factura PDF → revisión de artículos y licencias → prorrateo de flete → cuadro final. Sin Excel obligatorio.')
-st.info('El cálculo es una propuesta para revisión. “Licensed” no demuestra por sí solo que un artículo sea intangible. No se envían registros a TRAX ni ECUAPASS.')
-file=st.file_uploader('1. Selecciona la factura Cisco (PDF con texto seleccionable)',type=['pdf'])
-if not file:
-    st.write('Sube una factura para obtener la tabla con código, cantidad, precio original, flete unitario, precio nuevo y total.')
+st.set_page_config(page_title="Cisco Flete Pro | Importaciones", page_icon="📦", layout="wide", initial_sidebar_state="collapsed")
+st.markdown("""<style>
+.block-container {max-width:1420px;padding-top:1.7rem;padding-bottom:3rem}
+h1,h2,h3 {color:#143956;letter-spacing:-.025em}
+[data-testid="stMetric"] {background:#f0f6fb;border:1px solid #dbe8f2;padding:16px;border-radius:13px}
+[data-testid="stFileUploader"] {border-radius:14px}
+.stButton button[kind="primary"] {background:#126e91;border:0;border-radius:9px}
+.hero {background:linear-gradient(110deg,#123a59,#126f88);color:white;border-radius:18px;padding:25px 30px;margin-bottom:18px}
+.hero h1 {color:white;margin:0;font-size:2.2rem}.hero p {color:#d5edf4;margin:8px 0 0}
+.step {font-size:1.18rem;font-weight:750;color:#17435e;margin-top:15px}
+.note {background:#fff5e5;border-left:4px solid #e5a14b;padding:12px;border-radius:7px;color:#73460b}
+</style>""", unsafe_allow_html=True)
+st.markdown('<div class="hero"><h1>Cisco Flete Pro</h1><p>Revisión documental · Identificación de licencias · Distribución proporcional y conciliación</p></div>',unsafe_allow_html=True)
+st.caption('Versión 2.0 | Los cálculos se realizan con Decimal. La aplicación no consulta automáticamente el catálogo de Cisco ni determina el tratamiento aduanero de un producto.')
+with st.expander('🔎 ¿Cómo detecta posibles licencias? Lee esto antes de usarla'):
+    st.markdown('''**Actualmente no busca productos en internet ni en Cisco Commerce.** Revisa el SKU y la descripción de la factura en busca de términos como `Licensed`, `License`, `Software`, `Subscription`, `Entitlement`, `Support`, `Service`, `SmartNet` y `DNA Essentials`.
+
+- **Alerta**: significa *requiere verificación*, no que el artículo sea intangible.
+- **Sin alerta textual**: tampoco garantiza que sea hardware físico.
+- Una **Licensed Card** puede ser una tarjeta física con funcionalidad licenciada. Revisa *Physical Delivery*, SKU, documentación técnica y confirmación del equipo Cisco.
+- Para incorporar consultas reales de productos se necesita una fuente autorizada (catálogo aprobado, fichas Cisco o API con permisos), y guardar evidencia por SKU. No inventamos resultados de búsqueda.''')
+st.markdown('<div class="step">01 · Carga y validación de la factura</div>',unsafe_allow_html=True)
+upload=st.file_uploader('Selecciona una factura Cisco en PDF',type=['pdf'],help='PDF con texto seleccionable. No subir facturas confidenciales sin autorización para el alojamiento en la nube.')
+if upload is None:
+    st.info('Selecciona un PDF para visualizar los artículos, las alertas y el cuadro de flete. No es necesario exportar a Excel.')
     st.stop()
-try:
-    data=parse_pdf(file.getvalue())
-except Exception as e:
-    st.error('No se pudo extraer con seguridad: '+str(e))
-    st.warning('No se realizará un reparto basado en datos incompletos. Comprueba el PDF o envíalo a Copilot para revisión.')
+try:data=parse_pdf(upload.getvalue())
+except Exception as exc:
+    st.error('No se pudo interpretar la factura con seguridad: '+str(exc))
+    st.warning('Proceso detenido. No se distribuye flete si faltan líneas, si los subtotales no concilian o si el formato no es reconocido.')
     st.stop()
-lines=data['lines'];st.success(f"Factura {data['invoice']} | {len(lines)} líneas reconocidas | subtotal y total documental conciliados")
+lines=data['lines']
+st.success(f"Factura {data['invoice']} · {len(lines)} líneas reconocidas · subtotal original conciliado")
 a,b,c=st.columns(3)
-a.metric('Subtotal mercancías',f"${data['subtotal']:,.2f}")
-b.metric('Flete',f"${data['freight']:,.2f}")
-c.metric('Total factura',f"${data['total']:,.2f}")
-if any(x.alert for x in lines):
-    st.warning('⚠️ Se encontraron posibles licencias/servicios. Confirma con Cisco o el PM antes de decidir si se importan físicamente o se gestionan como intangibles.')
-with st.expander('Ver datos originales extraídos y página de respaldo',expanded=False):
-    st.dataframe(pd.DataFrame([{'Página':x.page,'Línea':x.line,'SKU':x.sku,'Descripción':x.description,'Cantidad':x.qty,'Unitario':float(x.unit),'Subtotal':float(x.subtotal),'Alerta':x.alert or 'Sin alerta textual'} for x in lines]),hide_index=True,use_container_width=True)
-st.subheader('2. Elige qué artículos reciben flete')
-col1,col2,col3=st.columns(3)
-mode=col1.selectbox('Criterio sugerido',['Top por precio unitario','Todos los elegibles','Cobertura del 80% del valor'])
-top=col2.number_input('Número de artículos TOP',min_value=1,max_value=max(1,len(lines)),value=min(3,len(lines)))
-precision=col3.selectbox('Decimales permitidos por el sistema',[2,3,4,5,6],index=1)
-include=st.checkbox('Incluir posibles licencias en la selección inicial (solo si se confirma su tratamiento)',value=False)
-eligible=[i for i,x in enumerate(lines) if include or not x.alert]
-eligible.sort(key=lambda i:(lines[i].unit,lines[i].subtotal),reverse=True)
-if mode=='Top por precio unitario':selected=set(eligible[:top])
-elif mode=='Todos los elegibles':selected=set(eligible)
+a.metric('Subtotal productos',f"USD {data['subtotal']:,.2f}")
+b.metric('Flete',f"USD {data['freight']:,.2f}")
+c.metric('Total factura',f"USD {data['total']:,.2f}")
+st.markdown('<div class="step">02 · Revisión de artículos y licencias</div>',unsafe_allow_html=True)
+review=[]
+for x in lines:
+    status,evidence=classify(x.sku,x.description)
+    review.append({'Página':x.page,'Línea':x.line,'SKU':x.sku,'Descripción':x.description,'Cantidad':x.qty,'Unitario USD':float(x.unit),'Subtotal USD':float(x.subtotal),'Estado':status,'Motivo':evidence})
+if any(x.alert for x in lines):st.warning('Hay artículos con indicios de licencia o servicio. Se incluyen en el cuadro, pero se excluyen inicialmente del prorrateo hasta revisión.')
+st.dataframe(pd.DataFrame(review),hide_index=True,use_container_width=True,height=min(420,90+len(lines)*38))
+st.markdown('<div class="step">02B · Investigación opcional con IA y búsqueda web</div>',unsafe_allow_html=True)
+st.caption('Se consultan únicamente los SKU y descripciones seleccionados, nunca el PDF, el número de factura, los valores ni el nombre del cliente. Requiere API de pago configurada por el administrador.')
+try:
+    api_key=st.secrets.get('OPENAI_API_KEY','')
+    ai_model=st.secrets.get('OPENAI_MODEL','gpt-5.4')
+except Exception:
+    api_key='';ai_model='gpt-5.4'
+if not api_key:
+    st.info('IA no configurada. La detección textual y los cálculos funcionan sin API. Para activar investigación web, configura OPENAI_API_KEY en Streamlit Secrets, nunca en GitHub.')
 else:
-    selected=set();threshold=sum((lines[i].subtotal for i in eligible),D(0))*D('.8');acc=D(0)
+    indices=st.multiselect('SKU para investigar (máximo 8 por consulta)',options=list(range(len(lines))),default=[i for i,x in enumerate(lines) if x.alert][:8],format_func=lambda i:lines[i].sku,key='research_skus')
+    consent=st.checkbox('Autorizo enviar estos SKU y descripciones al servicio de IA para búsqueda web. No se envían importes ni PDF.',value=False)
+    if st.button('Investigar SKU con IA',disabled=not consent or not indices or len(indices)>8):
+        from research import investigate
+        with st.spinner('Investigando referencias públicas; las conclusiones requieren revisión...'):
+            try:
+                findings,proposal=investigate([(lines[i].sku,lines[i].description) for i in indices],api_key,ai_model)
+                st.session_state['ai_findings']=(findings,proposal)
+            except Exception as exc:
+                st.error('No se completó la investigación: '+str(exc))
+    if 'ai_findings' in st.session_state:
+        findings,proposal=st.session_state['ai_findings']
+        if findings:st.dataframe(pd.DataFrame(findings),hide_index=True,use_container_width=True)
+        st.info('Criterio sugerido por IA (no aplicado automáticamente): '+proposal)
+        st.warning('Abre y comprueba las fuentes. Una sugerencia de IA no equivale a confirmación de Cisco ni de Intangibles.')
+st.markdown('<div class="step">03 · Política de distribución</div>',unsafe_allow_html=True)
+x,y,z=st.columns([2,1,1])
+mode=x.selectbox('Criterio sugerido',['Top por precio unitario','Todos los elegibles','Cobertura del 80% del valor'],help='La selección es una propuesta, no una norma. Puedes modificarla.')
+top=y.number_input('Número de artículos TOP',min_value=1,max_value=len(lines),value=min(3,len(lines)))
+precision=z.selectbox('Decimales unitarios admitidos',[2,3,4,5,6],index=1)
+include=st.checkbox('Considerar posibles licencias en la selección automática (solo con confirmación)',value=False)
+eligible=[i for i,v in enumerate(lines) if include or not v.alert]
+eligible.sort(key=lambda i:(lines[i].unit,lines[i].subtotal),reverse=True)
+if mode=='Top por precio unitario':chosen=eligible[:top]
+elif mode=='Todos los elegibles':chosen=eligible
+else:
+    threshold=sum((lines[i].subtotal for i in eligible),D(0))*D('.8')
+    chosen=[];acc=D(0)
     for i in eligible:
         if acc>=threshold:break
-        selected.add(i);acc+=lines[i].subtotal
-choices=st.multiselect('Artículos seleccionados (puedes agregar o quitar)',options=list(range(len(lines))),default=sorted(selected),format_func=lambda i:f'{lines[i].sku} | {lines[i].description[:55]} | ${lines[i].unit:,.2f}')
-if not choices:
-    st.error('Selecciona al menos un artículo.');st.stop()
-if any(lines[i].alert for i in choices):st.error('Atención: seleccionaste artículos con alerta de posible licencia. Requieren confirmación humana.')
-st.subheader('3. Cuadro de distribución')
-try:units,fdiff,calc_total=distribute(lines,data['freight'],choices,precision)
-except Exception as e:st.error(str(e));st.stop()
-result=[]
-for i,x in enumerate(lines):
-    new=x.unit+units[i]
-    result.append({'Ítem':x.sku,'Descripción':x.description,'Cantidad':x.qty,'Precio unitario original':float(x.unit),'Flete unitario':float(units[i]),'Nuevo precio unitario':float(new),'Total ajustado':float(rnd(new*x.qty)),'Estado':('⚠️ Revisar licencia' if x.alert else 'Sin alerta textual')})
-view=pd.DataFrame(result)
-st.dataframe(view,hide_index=True,use_container_width=True,column_config={'Precio unitario original':st.column_config.NumberColumn(format='$%.2f'),'Flete unitario':st.column_config.NumberColumn(format=f'$%.{precision}f'),'Nuevo precio unitario':st.column_config.NumberColumn(format=f'$%.{precision}f'),'Total ajustado':st.column_config.NumberColumn(format='$%.2f')})
-difference=data['total']-calc_total
-x,y,z=st.columns(3)
-x.metric('Flete asignado',f"${data['freight']-fdiff:,.{precision}f}")
-y.metric('Total ajustado',f'${calc_total:,.2f}')
-z.metric('Diferencia factura',f'${difference:,.2f}')
-if fdiff==0 and difference==0:st.success('✅ Cuadra matemáticamente con la precisión elegida. Aún requiere revisar licencias y la política interna de prorrateo.')
-else:st.error(f'❌ NO CUADRA. Diferencia de flete: ${fdiff:.{precision}f}. No fuerces el resultado. Prueba otra precisión o selección, según lo que permita TRAX.')
-st.caption('La selección de ítems caros es un criterio operativo propuesto, no una regla aduanera. Si un precio unitario necesita más decimales de los admitidos, el programa lo señala.')
+        chosen.append(i);acc+=lines[i].subtotal
+# Keep user modifications across ordinary reruns; reset when input invoice or selection policy changes.
+policy=(upload.name,len(upload.getvalue()),data['invoice'],mode,top,include)
+if st.session_state.get('policy')!=policy:
+    st.session_state.pop('ai_findings',None)
+    st.session_state.pop('research_skus',None)
+    st.session_state['policy']=policy
+    st.session_state['selected_skus']=sorted(chosen)
+selected=st.multiselect('Artículos que recibirán flete',options=list(range(len(lines))),key='selected_skus',format_func=lambda i:f'{lines[i].sku} · {lines[i].description[:55]} · USD {lines[i].unit:,.2f}')
+if not selected:st.error('Selecciona al menos un artículo.');st.stop()
+if any(lines[i].alert for i in selected):st.error('⚠️ Incluiste posibles licencias. Requieren confirmación de su tratamiento antes de registrar el resultado.')
+st.markdown('<div class="step">04 · Cuadro final de doble entrada</div>',unsafe_allow_html=True)
+try:units,freight_diff,calculated=distribute(lines,data['freight'],selected,precision)
+except Exception as exc:st.error(str(exc));st.stop()
+records=[]
+for i,v in enumerate(lines):
+    adjusted=v.unit+units[i]
+    records.append({'Ítem':v.sku,'Cantidad':v.qty,'Precio unitario original':float(v.unit),'Flete unitario':float(units[i]),'Nuevo precio unitario':float(adjusted),'Total ajustado':float(rnd(adjusted*v.qty)),'Revisión':('⚠️ Posible licencia' if v.alert else 'Sin alerta textual')})
+frame=pd.DataFrame(records)
+st.dataframe(frame,hide_index=True,use_container_width=True,height=min(600,100+len(lines)*40),column_config={
+'Precio unitario original':st.column_config.NumberColumn(format='%.2f'),
+'Flete unitario':st.column_config.NumberColumn(format=f'%.{precision}f'),
+'Nuevo precio unitario':st.column_config.NumberColumn(format=f'%.{precision}f'),
+'Total ajustado':st.column_config.NumberColumn(format='%.2f')})
+difference=data['total']-calculated
+m1,m2,m3=st.columns(3)
+m1.metric('Flete asignado',f'USD {data["freight"]-freight_diff:,.{precision}f}')
+m2.metric('Total ajustado',f'USD {calculated:,.2f}')
+m3.metric('Diferencia',f'USD {difference:,.2f}')
+if freight_diff==0 and difference==0:
+    st.success('✅ CONCILIACIÓN MATEMÁTICA: diferencia USD 0,00 con la precisión seleccionada.')
+else:
+    st.error(f'❌ NO CONCILIA. Diferencia de flete USD {freight_diff:.{precision}f}; diferencia de factura USD {difference:.2f}. No registrar estos valores.')
+st.markdown('<div class="note">**Control obligatorio:** que la diferencia sea cero no confirma que el reparto sea el aprobado por Intcomex ni que los artículos estén correctamente tratados como físicos o intangibles. Comprueba también la precisión que acepta TRAX.</div>',unsafe_allow_html=True)
+with st.expander('Método de cálculo y casos especiales'):
+    st.markdown('''- **Base:** subtotal de cada línea seleccionada = cantidad × precio unitario original.
+- **Flete por línea:** flete total × subtotal de línea / suma de subtotales seleccionados.
+- **Flete unitario:** flete por línea / cantidad. Se redondea a la precisión elegida y se intenta ajustar el residuo sin modificar el subtotal original.
+- **Cantidad 1:** se puede asignar un ajuste de centavos más fácilmente.
+- **Cantidad múltiple:** puede ser imposible alcanzar el total con 2 decimales. La app informa la diferencia, no la oculta.
+- **Flete cero:** los precios permanecen iguales.
+- **Impuestos, descuentos especiales, PDF escaneado, formato distinto o discrepancias:** la extracción se detiene para revisión.''')

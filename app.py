@@ -65,7 +65,7 @@ review=[]
 for x in lines:
     status,evidence=classify(x.sku,x.description)
     review.append({'Página':x.page,'Línea':x.line,'SKU':x.sku,'Descripción':x.description,'Cantidad':x.qty,'Unitario USD':float(x.unit),'Subtotal USD':float(x.subtotal),'Estado':status,'Motivo':evidence})
-if any(x.alert for x in lines):st.warning('Hay artículos con indicios de licencia o servicio. Se incluyen en el cuadro, pero se excluyen inicialmente del prorrateo hasta revisión.')
+if any(x.alert for x in lines):st.warning('Hay artículos con indicios de licencia o servicio. Se incluyen también en la selección de flete; revisa su naturaleza antes de registrar.')
 alertas=[r for r in review if r['Estado']!='Sin alerta textual']
 if alertas:
     st.dataframe(pd.DataFrame(alertas)[['SKU','Descripción','Estado','Motivo']],hide_index=True,use_container_width=True)
@@ -113,7 +113,7 @@ x,y,z=st.columns([2,1,1])
 mode=x.selectbox('Criterio sugerido',['Top por precio unitario','Todos los elegibles','Cobertura del 80% del valor'],help='La selección es una propuesta, no una norma. Puedes modificarla.')
 top=y.number_input('Número de artículos TOP',min_value=1,max_value=len(lines),value=min(3,len(lines)))
 precision=z.selectbox('Decimales unitarios admitidos',[2,3,4,5,6],index=1)
-include=st.checkbox('Considerar posibles licencias en la selección automática (solo con confirmación)',value=False)
+include=True  # Incluir siempre en el conjunto elegible, conservando las alertas
 eligible=[i for i,v in enumerate(lines) if include or not v.alert]
 eligible.sort(key=lambda i:(lines[i].unit,lines[i].subtotal),reverse=True)
 if mode=='Top por precio unitario':chosen=eligible[:top]
@@ -133,7 +133,7 @@ if st.session_state.get('policy')!=policy:
     st.session_state['selected_skus']=sorted(chosen)
 selected=st.multiselect('Artículos que recibirán flete',options=list(range(len(lines))),key='selected_skus',format_func=lambda i:f'{lines[i].sku} · {lines[i].description[:55]} · USD {lines[i].unit:,.2f}')
 if not selected:st.error('Selecciona al menos un artículo.');st.stop()
-if any(lines[i].alert for i in selected):st.error('⚠️ Incluiste posibles licencias. Requieren confirmación de su tratamiento antes de registrar el resultado.')
+if any(lines[i].alert for i in selected):st.warning('⚠️ El reparto incluye posibles licencias. La alerta es informativa: confirma su tratamiento antes de registrar.')
 st.markdown('<div class="step">04 · Resultado para registrar</div>',unsafe_allow_html=True)
 try:units,freight_diff,calculated=distribute(lines,data['freight'],selected,precision)
 except Exception as exc:st.error(str(exc));st.stop()

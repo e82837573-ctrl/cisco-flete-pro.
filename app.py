@@ -35,8 +35,8 @@ p {line-height:1.55}
 .footer {text-align:center;color:#73869a;font-size:12px;padding:32px 0 5px}
 @media(max-width:800px){.flow{grid-template-columns:repeat(2,1fr)}.hero{padding:25px 22px}.block-container{padding-left:1rem;padding-right:1rem}}
 </style>""", unsafe_allow_html=True)
-st.markdown("""<div class="hero"><span class="eyebrow">IMPORTACIONES · HERRAMIENTA DE ANÁLISIS</span><h1>Cisco Flete Pro</h1><p>De la factura al resultado conciliado. Revisa artículos, documenta posibles licencias y distribuye el flete con trazabilidad.</p></div><div class="flow"><div><b>01</b> Cargar factura</div><div><b>02</b> Revisar productos</div><div><b>03</b> Asignar flete</div><div><b>04</b> Conciliar</div></div>""",unsafe_allow_html=True)
-st.markdown('<div class="tip"><strong>Tu flujo, paso a paso.</strong> Los enlaces de investigación facilitan consultar cada SKU; la clasificación requiere evidencia y confirmación. Los importes se calculan por separado con precisión decimal.</div>',unsafe_allow_html=True)
+st.markdown("""<div class="hero"><span class="eyebrow">IMPORTACIONES · HERRAMIENTA DE ANÁLISIS</span><h1>Cisco Flete Pro</h1><p>Sube tu factura, selecciona los artículos y obtén el flete unitario conciliado.</p></div><div class="flow"><div><b>01</b> Cargar factura</div><div><b>02</b> Revisar productos</div><div><b>03</b> Asignar flete</div><div><b>04</b> Conciliar</div></div>""",unsafe_allow_html=True)
+
 with st.expander('🔎 ¿Cómo detecta posibles licencias? Lee esto antes de usarla'):
     st.markdown('''**Actualmente no busca productos en internet ni en Cisco Commerce.** Revisa el SKU y la descripción de la factura en busca de términos como `Licensed`, `License`, `Software`, `Subscription`, `Entitlement`, `Support`, `Service`, `SmartNet` y `DNA Essentials`.
 
@@ -60,48 +60,55 @@ a,b,c=st.columns(3)
 a.metric('Subtotal productos',f"USD {data['subtotal']:,.2f}")
 b.metric('Flete',f"USD {data['freight']:,.2f}")
 c.metric('Total factura',f"USD {data['total']:,.2f}")
-st.markdown('<div class="step">02 · Revisión de artículos y licencias</div>',unsafe_allow_html=True)
+st.markdown('<div class="step">02 · Alertas de productos</div>',unsafe_allow_html=True)
 review=[]
 for x in lines:
     status,evidence=classify(x.sku,x.description)
     review.append({'Página':x.page,'Línea':x.line,'SKU':x.sku,'Descripción':x.description,'Cantidad':x.qty,'Unitario USD':float(x.unit),'Subtotal USD':float(x.subtotal),'Estado':status,'Motivo':evidence})
 if any(x.alert for x in lines):st.warning('Hay artículos con indicios de licencia o servicio. Se incluyen en el cuadro, pero se excluyen inicialmente del prorrateo hasta revisión.')
-st.dataframe(pd.DataFrame(review),hide_index=True,use_container_width=True,height=min(420,90+len(lines)*38))
-st.markdown('<div class="step">02B · Investigación de SKU sin créditos de IA</div>',unsafe_allow_html=True)
-st.caption('Búsqueda asistida en documentación pública de Cisco. Los enlaces abren búsquedas, no son resultados verificados. El estado se confirma manualmente con evidencia.')
-import urllib.parse
-from evidence import evidence_table, load_catalog, merge_catalog
-catalog_file=st.file_uploader('Catálogo de SKU verificados (CSV opcional)',type=['csv'],key='catalog_file',help='Archivo de clasificaciones previamente aprobadas. Nunca contiene datos de facturas.')
-try:catalog=load_catalog(catalog_file.getvalue()) if catalog_file else {}
-except ValueError as exc:
-    st.error(str(exc));catalog={}
-research_rows=[]
-for item in lines:
-    q=urllib.parse.quote(f'site:cisco.com "{item.sku}"')
-    q2=urllib.parse.quote(f'"{item.sku}" Cisco datasheet physical delivery license')
-    saved=catalog.get(item.sku.upper(),{})
-    research_rows.append({'SKU':item.sku,'Descripción factura':item.description,'Alerta automática':('Revisar' if item.alert else 'Sin alerta textual'),'Clasificación documentada':saved.get('clasificacion','SIN VERIFICAR'),'Fuente guardada':saved.get('fuente',''),'Buscar en Cisco':f'https://www.google.com/search?q={q}','Búsqueda ampliada':f'https://www.bing.com/search?q={q2}'})
-st.dataframe(pd.DataFrame(research_rows),hide_index=True,use_container_width=True,column_config={'Buscar en Cisco':st.column_config.LinkColumn('Buscar en Cisco'),'Búsqueda ampliada':st.column_config.LinkColumn('Búsqueda ampliada'),'Fuente guardada':st.column_config.LinkColumn('Fuente guardada')})
-st.markdown('**Guardar un producto investigado**')
-with st.form('catalog_editor'):
-    col1,col2,col3=st.columns([2,2,3])
-    chosen_sku=col1.selectbox('SKU',options=[v.sku for v in lines])
-    classification=col2.selectbox('Clasificación',['PENDIENTE','FISICO','INTANGIBLE','MIXTO'])
-    evidence_url=col3.text_input('Enlace a la evidencia (https://...)')
-    notes=st.text_area('Justificación y confirmación del responsable',placeholder='Ej.: ficha oficial Cisco indica tarjeta física. Confirmación de PM pendiente...')
-    approver=st.text_input('Responsable que verificó',placeholder='Nombre o equipo responsable')
-    save=st.form_submit_button('Guardar en catálogo descargable')
-if save:
-    try:
-        catalog=merge_catalog(catalog,chosen_sku,classification,evidence_url,notes,approver)
-        st.session_state['catalog_generated']=catalog
-        st.success('Registro agregado al catálogo de esta sesión. Descarga el CSV para conservarlo.')
-    except ValueError as exc:st.error(str(exc))
-if 'catalog_generated' in st.session_state:
-    catalog={**catalog,**st.session_state['catalog_generated']}
-st.download_button('Descargar catálogo actualizado CSV',data=evidence_table(catalog),file_name='catalogo_cisco_verificado.csv',mime='text/csv')
-st.warning('No clasifiques como intangible únicamente por “Licensed”. Un enlace de búsqueda no equivale a evidencia. Revisa el SKU exacto y documenta la fuente antes de aprobarlo.')
-st.markdown('<div class="step">03 · Política de distribución</div>',unsafe_allow_html=True)
+alertas=[r for r in review if r['Estado']!='Sin alerta textual']
+if alertas:
+    st.dataframe(pd.DataFrame(alertas)[['SKU','Descripción','Estado','Motivo']],hide_index=True,use_container_width=True)
+else:
+    st.caption('Sin alertas detectadas por texto. Esto no confirma que todos los productos sean físicos.')
+with st.expander('Ver detalle de todos los artículos'):
+    st.dataframe(pd.DataFrame(review),hide_index=True,use_container_width=True,height=min(420,90+len(lines)*38))
+with st.expander('🔎 Investigar SKU y guardar evidencias (opcional)'):
+
+    st.caption('Búsqueda asistida en documentación pública de Cisco. Los enlaces abren búsquedas, no son resultados verificados. El estado se confirma manualmente con evidencia.')
+    import urllib.parse
+    from evidence import evidence_table, load_catalog, merge_catalog
+    catalog_file=st.file_uploader('Catálogo de SKU verificados (CSV opcional)',type=['csv'],key='catalog_file',help='Archivo de clasificaciones previamente aprobadas. Nunca contiene datos de facturas.')
+    try:catalog=load_catalog(catalog_file.getvalue()) if catalog_file else {}
+    except ValueError as exc:
+        st.error(str(exc));catalog={}
+    research_rows=[]
+    for item in lines:
+        q=urllib.parse.quote(f'site:cisco.com "{item.sku}"')
+        q2=urllib.parse.quote(f'"{item.sku}" Cisco datasheet physical delivery license')
+        saved=catalog.get(item.sku.upper(),{})
+        research_rows.append({'SKU':item.sku,'Descripción factura':item.description,'Alerta automática':('Revisar' if item.alert else 'Sin alerta textual'),'Clasificación documentada':saved.get('clasificacion','SIN VERIFICAR'),'Fuente guardada':saved.get('fuente',''),'Buscar en Cisco':f'https://www.google.com/search?q={q}','Búsqueda ampliada':f'https://www.bing.com/search?q={q2}'})
+    st.dataframe(pd.DataFrame(research_rows),hide_index=True,use_container_width=True,column_config={'Buscar en Cisco':st.column_config.LinkColumn('Buscar en Cisco'),'Búsqueda ampliada':st.column_config.LinkColumn('Búsqueda ampliada'),'Fuente guardada':st.column_config.LinkColumn('Fuente guardada')})
+    st.markdown('**Guardar un producto investigado**')
+    with st.form('catalog_editor'):
+        col1,col2,col3=st.columns([2,2,3])
+        chosen_sku=col1.selectbox('SKU',options=[v.sku for v in lines])
+        classification=col2.selectbox('Clasificación',['PENDIENTE','FISICO','INTANGIBLE','MIXTO'])
+        evidence_url=col3.text_input('Enlace a la evidencia (https://...)')
+        notes=st.text_area('Justificación y confirmación del responsable',placeholder='Ej.: ficha oficial Cisco indica tarjeta física. Confirmación de PM pendiente...')
+        approver=st.text_input('Responsable que verificó',placeholder='Nombre o equipo responsable')
+        save=st.form_submit_button('Guardar en catálogo descargable')
+    if save:
+        try:
+            catalog=merge_catalog(catalog,chosen_sku,classification,evidence_url,notes,approver)
+            st.session_state['catalog_generated']=catalog
+            st.success('Registro agregado al catálogo de esta sesión. Descarga el CSV para conservarlo.')
+        except ValueError as exc:st.error(str(exc))
+    if 'catalog_generated' in st.session_state:
+        catalog={**catalog,**st.session_state['catalog_generated']}
+    st.download_button('Descargar catálogo actualizado CSV',data=evidence_table(catalog),file_name='catalogo_cisco_verificado.csv',mime='text/csv')
+    st.warning('No clasifiques como intangible únicamente por “Licensed”. Un enlace de búsqueda no equivale a evidencia. Revisa el SKU exacto y documenta la fuente antes de aprobarlo.')
+st.markdown('<div class="step">03 · Seleccionar artículos y decimales</div>',unsafe_allow_html=True)
 x,y,z=st.columns([2,1,1])
 mode=x.selectbox('Criterio sugerido',['Top por precio unitario','Todos los elegibles','Cobertura del 80% del valor'],help='La selección es una propuesta, no una norma. Puedes modificarla.')
 top=y.number_input('Número de artículos TOP',min_value=1,max_value=len(lines),value=min(3,len(lines)))
@@ -127,7 +134,7 @@ if st.session_state.get('policy')!=policy:
 selected=st.multiselect('Artículos que recibirán flete',options=list(range(len(lines))),key='selected_skus',format_func=lambda i:f'{lines[i].sku} · {lines[i].description[:55]} · USD {lines[i].unit:,.2f}')
 if not selected:st.error('Selecciona al menos un artículo.');st.stop()
 if any(lines[i].alert for i in selected):st.error('⚠️ Incluiste posibles licencias. Requieren confirmación de su tratamiento antes de registrar el resultado.')
-st.markdown('<div class="step">04 · Cuadro final de doble entrada</div>',unsafe_allow_html=True)
+st.markdown('<div class="step">04 · Resultado para registrar</div>',unsafe_allow_html=True)
 try:units,freight_diff,calculated=distribute(lines,data['freight'],selected,precision)
 except Exception as exc:st.error(str(exc));st.stop()
 records=[]
@@ -149,7 +156,7 @@ if freight_diff==0 and difference==0:
     st.success('✅ CONCILIACIÓN MATEMÁTICA: diferencia USD 0,00 con la precisión seleccionada.')
 else:
     st.error(f'❌ NO CONCILIA. Diferencia de flete USD {freight_diff:.{precision}f}; diferencia de factura USD {difference:.2f}. No registrar estos valores.')
-st.markdown('<div class="note"><strong>Control obligatorio:</strong> que la diferencia sea cero no confirma que el reparto sea el aprobado por Intcomex ni que los artículos estén correctamente tratados como físicos o intangibles. Comprueba también la precisión que acepta TRAX.</div>',unsafe_allow_html=True)
+st.caption('Control: diferencia cero no valida la naturaleza del producto ni la política de flete. Verifica los decimales admitidos por TRAX.')
 with st.expander('Método de cálculo y casos especiales'):
     st.markdown('''- **Base:** subtotal de cada línea seleccionada = cantidad × precio unitario original.
 - **Flete por línea:** flete total × subtotal de línea / suma de subtotales seleccionados.

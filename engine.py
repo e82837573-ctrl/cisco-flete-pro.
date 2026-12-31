@@ -36,8 +36,24 @@ def parse_pdf(blob):
             qty=int(shipped);price=dec(unit);sub=dec(extended)
             if qty<=0 or rnd(qty*price)!=sub:raise ValueError(f'Inconsistencia en {sku}: cantidad por precio no coincide.')
             if dec(tax)!=0 or dec(incl)!=sub:raise ValueError(f'{sku}: impuesto por línea, requiere revisión.')
-            alert=classify(sku,desc)[0] if WARN.search(desc+' '+sku) else ''
-            lines.append(Line(line,sku,desc.strip(),qty,price,sub,pn,alert))
+            # Cisco imprime descripciones largas en la siguiente línea física del PDF.
+            # Solo aceptar continuación inmediatamente después del renglón monetario.
+            after=page[x.end():].splitlines()
+            continuation=[]
+            for raw in after[:3]:
+                piece=raw.strip()
+                if not piece: continue
+                if re.match(r'(?i)^(SHIP/INSTALL|Physical Delivery|Serial|CLEI|Shipment|VID|Finance|Invoice|FREIGHT|\d+(?:\.\d+)*\s+[A-Z0-9])',piece): break
+                if len(raw)-len(raw.lstrip()) < 4: break
+                if re.search(r'\b[\d,]+\.\d{2}\b',piece): break
+                continuation.append(piece)
+            full_desc=' '.join([desc.strip()]+continuation)
+            nearby='\n'.join(after[len(continuation):len(continuation)+8])
+            delivery=bool(re.search(r'Physical Delivery(?:/Mandatory Attachment)?\s*:\s*Physical Delivery',nearby,re.I))
+            status,reason=classify(sku,full_desc)
+            if delivery and status=='REVISAR POSIBLE LICENCIA':reason+='; factura indica Physical Delivery (no resuelve por sí solo la naturaleza).'
+            alert=status if status!='Sin alerta textual' else ''
+            lines.append(Line(line,sku,full_desc,qty,price,sub,pn,alert))
     if not lines:raise ValueError('No se reconocieron líneas con el formato Cisco esperado.')
     if len(set((x.line,x.sku) for x in lines))!=len(lines):raise ValueError('Líneas duplicadas detectadas.')
     sum_pattern=re.compile(r'\b([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s*$',re.M)

@@ -112,7 +112,7 @@ st.markdown('<div class="step">03 · Seleccionar artículos y decimales</div>',u
 x,y,z=st.columns([2,1,1])
 mode=x.selectbox('Criterio sugerido',['Top por precio unitario','Todos los elegibles','Cobertura del 80% del valor'],help='La selección es una propuesta, no una norma. Puedes modificarla.')
 top=y.number_input('Número de artículos TOP',min_value=1,max_value=len(lines),value=min(3,len(lines)))
-precision=z.selectbox('Decimales unitarios admitidos',[2,3,4,5,6],index=1)
+precision=z.selectbox('Decimales unitarios admitidos',[2,3,4,5,6],index=2)
 include=True  # Incluir siempre en el conjunto elegible, conservando las alertas
 eligible=[i for i,v in enumerate(lines) if include or not v.alert]
 eligible.sort(key=lambda i:(lines[i].unit,lines[i].subtotal),reverse=True)
